@@ -1,0 +1,4 @@
+* text=auto
+*.f32 binary
+*.cmd text eol=crlf
+

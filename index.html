@@ -1,0 +1,92 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>송련 · 로컬</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#232e29;background:#fcfcf9;font:15px/1.65 'Malgun Gothic',sans-serif;display:flex;height:100dvh}button,textarea,select,input{font:inherit;color:inherit}button,select{border:1px solid #d9dfd7;background:white;padding:9px 15px;border-radius:13px;cursor:pointer}button:hover{background:#e3eee7}button:disabled{opacity:.55;cursor:wait}.green{background:#205940;color:white;border:0}.green:hover{background:#317551}aside{background:#f1f3ed;width:292px;flex:none;padding:25px 20px;overflow:auto;border-right:1px solid #e5e8df}b{font-size:19px}small,summary,#status{font-size:13px;color:#58685e}aside button,select{width:100%;margin:4px 0}hr{border:0;border-top:1px solid #dbe1d7;margin:24px 0}main{flex:1;min-width:0;display:flex;flex-direction:column}header{display:flex;align-items:center;gap:12px;padding:17px 5%}header span{flex:1;color:#306247;font-size:13px}#feed{overflow:auto;flex:1;padding:20px max(6%,(100% - 740px)/2)}#intro{margin:10vh auto 0;text-align:center}h1{font:600 32px/1.4 Georgia,'Malgun Gothic',sans-serif;letter-spacing:-1px}#intro p{color:#647267}.logo{font-size:36px;color:#246549}.user,.reply,details p{white-space:pre-wrap;overflow-wrap:anywhere}.user{background:#e5efe5;padding:11px 18px;border-radius:20px 20px 4px 20px;margin:20px 0 20px auto;max-width:85%;width:fit-content}.reply{line-height:1.9}details{padding:10px 0 25px}summary{cursor:pointer}details p{background:#f0f3ee;padding:15px;border-radius:12px;font-size:14px}footer{width:min(90%,760px);margin:0 auto 22px}form{border:1px solid #d2ddd3;padding:12px;border-radius:23px;background:white;box-shadow:0 5px 24px #23482809;display:flex;align-items:end;gap:10px}textarea{resize:vertical;outline:none;border:none;flex:1;min-width:0;padding:6px}#status{padding:8px;overflow-wrap:anywhere}.doc{display:flex;align-items:center;font-size:13px;gap:5px;padding:7px 0}.doc span{flex:1;overflow-wrap:anywhere}.doc button{width:auto;padding:3px 8px}#menu{display:none}a{color:#246549}#setup{border:1px solid #ccd9cc;padding:15px;border-radius:15px;background:white}#setup button{margin:8px 2px}input{accent-color:#205940}
+@media(max-width:760px){aside{display:none;position:absolute;inset:0 auto 0 0;z-index:2;width:80%;box-shadow:10px 0 30px #0002}aside.open,#menu{display:block}header{padding:12px}h1{font-size:24px}}
+</style>
+<aside id="side"><b>송련　<small>LOCAL</small></b><hr>
+<button id="reset">＋　새 대화</button><hr>
+<strong>내 기록</strong>　<small id="count"></small>
+<p><small>선택한 파일을 이 PC에 평문으로 저장해요. 질문과 관련된 부분만 이 PC의 Ollama에 전달해요.</small></p>
+<button class="green" id="upload">파일 추가</button>
+<input hidden multiple type="file" id="files" accept=".txt,.md,.json,.jsonl,.csv">
+<button id="note">짧은 기억 쓰기</button>
+<small>TXT · MD · JSON · JSONL · CSV<br>UTF-8 또는 한글 문서 인코딩</small>
+<p><label><input type="checkbox" id="strict" checked> 관련 기록이 없으면 답변 보류</label></p><div id="docs"></div><hr><small>답변 모델</small><select id="model"></select>
+<button id="refresh">설치 상태 확인</button><p><small>파일을 변경하면 현재 대화가 비워져요. 창에서 대화한 내용은 자동으로 기억에 넣지 않아요.</small></p>
+</aside>
+<main><header><button id="menu">☰</button><span>●　이 PC에서만 연결</span><label><input type="checkbox" id="use" checked> 기록 참고</label></header>
+<div id="feed"><section id="intro"><div class="logo">❧</div><h1 id="title">내 기록과 이야기해요</h1><p id="hint">일기나 메모를 넣어 보세요. 기록 없이 대화하려면 ‘기록 참고’를 꺼 주세요.</p>
+<div id="setup" hidden>먼저 <a href="https://ollama.com/download/windows" target="_blank" rel="noreferrer">Ollama 설치</a> 후 실행해 주세요.<br>모델 준비에만 인터넷이 필요해요. 수 GB가 소요됩니다.<br><button id="install">선택한 모델과 EmbeddingGemma 받기</button><button id="again">다시 확인</button></div>
+<button id="start">첫 파일 고르기</button></section><div id="turns"></div></div>
+<footer><div id="status" role="status"></div><form id="chat"><textarea rows="2" id="q" maxlength="2000" placeholder="송련에게 물어보세요" aria-label="질문"></textarea><button id="send" class="green">보내기</button></form></footer></main>
+<script>
+const $=id=>document.getElementById(id), put=(el,tag,text,cls='')=>{let a=document.createElement(tag);a.className=cls;a.textContent=text;el.append(a);return a}
+const session=crypto.randomUUID()
+let state={models:[],docs:[]},busy=false
+async function req(op,data={}){
+ const r=await fetch('/api',{method:'POST',headers:{'X-Song':'__TOKEN__','Content-Type':'application/json'},body:JSON.stringify({op,session,...data})})
+ const v=await r.json();if(!r.ok)throw Error(v.error||'창을 새로 열어 주세요.');return v
+}
+function ready(){return state.emb&&state.models.includes($('model').value)}
+function sync(){
+ $('setup').hidden=ready();$('start').hidden=!ready()||!!state.docs.length
+ $('send').disabled=busy||!ready();$('upload').disabled=$('note').disabled=busy||!state.emb
+ $('title').textContent=state.docs.length?'어떤 기억을 꺼내 볼까요?':'내 기록과 이야기해요'
+ $('hint').textContent=state.docs.length?'답변 아래에서 참고한 부분을 확인할 수 있어요.':'일기나 메모를 넣어 보세요. 기록 없이 대화하려면 ‘기록 참고’를 꺼 주세요.'
+}
+function clearChat(){$('turns').replaceChildren();$('intro').hidden=false}
+async function job(f,label='준비 중…'){
+ if(busy)return;busy=true;$('status').textContent=label
+ document.querySelectorAll('button,select,input').forEach(e=>e.disabled=true)
+ let timer=setInterval(async()=>{try{let v=await req('progress');if(busy&&v.progress)$('status').textContent=v.progress}catch{}},1000)
+ try{$('status').textContent=await f()||''}catch(e){$('status').textContent=e.message}
+ finally{clearInterval(timer);busy=false;document.querySelectorAll('button,select,input').forEach(e=>e.disabled=false);sync()}
+}
+async function refresh(){
+ state=await req('state')
+ const old=$('model').value;$('model').replaceChildren()
+ for(let m of ['qwen3:8b','qwen3:14b','qwen3:4b','qwen3:1.7b'])$('model').add(new Option(m+(state.models.includes(m)?'':' · 설치 필요'),m))
+ $('model').value=state.models.includes(old)?old:state.models[0]||old||'qwen3:8b'
+ $('docs').replaceChildren();$('count').textContent=state.docs.length+'개'
+ for(const [name,n] of state.docs){
+ let div=put($('docs'),'div','','doc');put(div,'span',name+' · '+n+'조각')
+ put(div,'button','삭제').onclick=()=>{if(confirm(name+' 기록을 이 앱에서 지울까요? 현재 대화도 비워져요.'))job(async()=>{await req('remove',{name});clearChat();await refresh()})}
+ }
+ sync()
+}
+async function save(name,text){
+ let replace=state.docs.some(r=>r[0]===name)
+ if(replace&&!confirm(name+' 기록을 교체할까요?'))return '건너뜀'
+ let r=await req('save',{name,text,replace})
+ if(r.duplicate)return '이미 같은 내용이 있어요'
+ clearChat();await refresh();return '저장됨'
+}
+$('files').onchange=()=>job(async()=>{
+ let report=[];const files=[...$('files').files];$('files').value=''
+ for(const f of files){try{
+ if(f.size>6000000||!/[.](txt|md|jsonl?|csv)$/i.test(f.name))throw Error('6MB 이하 텍스트 파일만 지원해요.')
+ let b=await f.arrayBuffer(),s;try{s=new TextDecoder('utf-8',{fatal:true}).decode(b)}catch{s=new TextDecoder('euc-kr',{fatal:true}).decode(b)}
+ report.push(f.name+' · '+await save(f.name,s))
+ }catch(e){report.push(f.name+' · '+e.message)}}
+ $('side').classList.remove('open');return report.join(' / ')
+},'기록을 연결하는 중…')
+$('upload').onclick=$('start').onclick=()=>$('files').click()
+$('note').onclick=()=>{let name=prompt('기억 이름을 입력하세요. 같은 이름으로 수정할 수 있어요.');if(!name?.trim())return;let v=prompt('어떤 내용을 기억할까요?');if(v?.trim())job(()=>save(name.trim(),name.trim()+' = '+v))}
+$('menu').onclick=()=>$('side').classList.toggle('open')
+$('feed').onclick=()=>$('side').classList.remove('open')
+$('install').onclick=()=>job(async()=>{await req('setup',{model:$('model').value});await refresh();return '모델 준비 완료'})
+$('refresh').onclick=$('again').onclick=()=>job(refresh)
+$('reset').onclick=()=>job(async()=>{await req('new');clearChat();$('side').classList.remove('open')})
+$('strict').onchange=$('model').onchange=$('use').onchange=()=>$('reset').click()
+$('q').onkeydown=e=>{if(!e.isComposing&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(!busy&&ready())$('chat').requestSubmit()}}
+$('chat').onsubmit=e=>{e.preventDefault();let q=$('q').value.trim();if(!q||busy||!ready())return
+ job(async()=>{
+ $('intro').hidden=true;let turns=$('turns'),u=put(turns,'div',q,'user');$('q').value='';u.scrollIntoView()
+ let r;try{r=await req('ask',{q,model:$('model').value,strict:$('strict').checked,memory:$('use').checked})}catch(e){u.remove();if(!$('q').value)$('q').value=q;throw e}
+ let a=put(turns,'strong','송련');put(turns,'div',r.answer,'reply')
+ let det=put(turns,'details','');put(det,'summary',r.refs.length?'참고한 기록 '+r.refs.length+'조각':'참고한 기록 없음')
+ for(let [name,n,txt] of r.refs)put(det,'p',name+' · '+n+'번째 조각\n'+txt)
+ a.scrollIntoView();$('q').focus({preventScroll:true})
+ },'송련이 답변을 쓰는 중…')}
+job(async()=>{await req('new');await refresh()})
+</script></html>
